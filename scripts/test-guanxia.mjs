@@ -212,4 +212,68 @@ test('对抗性：XSS 注入转义 + 100 行大批量耗时 < 500ms', () => {
   assert.ok(dt < 1000, `100 行批量查询耗时过长: ${dt}ms`);
 });
 
+test('审计回归：元/万元/亿元严格换算、拒绝 0x 与重复单位', () => {
+  assert.equal(api.parseAmountWan('100元'), 0.01);
+  assert.equal(api.parseAmountWan('5000000元'), 500);
+  assert.equal(api.parseAmountWan('1亿元'), 10000);
+  assert.equal(api.parseAmountWan('人民币1，000万元整'), 1000);
+  assert.equal(api.parseAmountWan('0x10'), null);
+  assert.equal(api.parseAmountWan('500万万'), null);
+  assert.equal(api.parseAmountWan([50]), null);
+});
+
+test('审计回归：含「法院」字样真实地址批量查询回退 findCourt；经开区/高新区/省前缀反查精准；拒绝泛词', () => {
+  const addrRows = api.runBatchQuery(
+    '江苏省徐州市鼓楼区法院路8号\n广东省深圳市南山区人民法院旁XXX大厦',
+    ''
+  );
+  assert.equal(addrRows[0].courtText, '徐州市鼓楼区人民法院');
+  assert.equal(addrRows[1].courtText, '深圳市南山区人民法院');
+
+  const jk = api.reverseLookupCourt('江宁经开区法院');
+  assert.equal(jk.found, true);
+  assert.deepEqual(Array.from(jk.courts), ['江宁经济技术开发区人民法院']);
+
+  const gd2 = api.reverseLookupCourt('广东省东莞市第二人民法院');
+  assert.equal(gd2.found, true);
+  assert.deepEqual(Array.from(gd2.courts), ['东莞市第二人民法院']);
+
+  assert.equal(api.reverseLookupCourt('法院').found, false);
+  assert.equal(api.reverseLookupCourt('人民法院').found, false);
+  assert.equal(api.reverseLookupCourt('人民').found, false);
+});
+
+test('审计回归：多院混合门槛与 >12 院超限预警、嵌套括号/及反推、复杂剪贴板与 TSV 公式注入中和', () => {
+  const mixed = api.runBatchQuery('鼓楼区\t200', '');
+  assert.equal(mixed[0].statusKind, 'danger'); // 福州鼓楼 100万超限
+  assert.ok(mixed[0].threshold.includes('100万元'));
+
+  // >12 院超限横幅
+  elements.amountInput.value = '600';
+  elements.searchInput.value = '河北省';
+  elements.searchInput.trigger('keydown', { key: 'Enter', target: elements.searchInput });
+  assert.ok(elements.resultContainer.innerHTML.includes('threshold-alert'));
+
+  // 嵌套括号与「及」
+  const dl = api.COURT_DATA.find((c) => c.court === '大连市西岗区人民法院');
+  assert.ok(api.expandSubCountiesForCourt(dl).length > 0);
+  const bd = api.COURT_DATA.find((c) => c.court === '保定高新技术产业开发区人民法院');
+  assert.ok(api.expandSubCountiesForCourt(bd).length > 0);
+
+  // CR-only 换行 + 2 列 ID 不当标的额 + 单行 TSV QCC + 引号多行单元格
+  const crRows = api.parseBatchLines('江苏省徐州市鼓楼区\r北京市朝阳区');
+  assert.equal(crRows.length, 2);
+  const idRows = api.parseBatchLines('张三\t110101');
+  assert.equal(idRows[0].amountWan, null);
+  assert.equal(idRows[0].address, '110101');
+  const quotedRows = api.parseBatchLines('"甲公司"\t"江苏省徐州市\n鼓楼区中山北路1号"\t100');
+  assert.equal(quotedRows.length, 1);
+  assert.equal(quotedRows[0].address, '江苏省徐州市鼓楼区中山北路1号');
+
+  // TSV 公式注入中和
+  const evilRows = api.runBatchQuery('=1+1\t江苏省徐州市鼓楼区\t10', '');
+  const tsv = api.buildBatchTsv(evilRows);
+  assert.ok(tsv.includes("\t'=1+1\t"), 'TSV 必须对 = 开头单元格做公式注入中和');
+});
+
 console.log(`\n全部通过 ${passed} 项测试`);

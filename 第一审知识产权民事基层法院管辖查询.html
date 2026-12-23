@@ -25748,12 +25748,27 @@ const ID_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
     }
 
     function parseAmountWan(raw) {
-      if (raw == null || raw === '') return null;
-      const cleaned = String(raw).trim().replace(/[万元,\s]/g, '');
-      if (!cleaned) return null;
-      const num = Number(cleaned);
-      if (!Number.isFinite(num) || num <= 0) return null;
-      return num;
+      if (raw == null || raw === '' || typeof raw === 'object') return null;
+      let s = String(raw).trim();
+      if (!s) return null;
+      // 归一化全角数字与标点
+      s = s.replace(/[０-９]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0); })
+        .replace(/[，,]/g, '')
+        .replace(/[．。]/g, '.')
+        .replace(/[\s\u3000]+/g, '')
+        .replace(/^(?:人民币|RMB|￥|¥)+/i, '')
+        .replace(/整$/g, '');
+      if (!s) return null;
+      // 严格十进制数字 + 合法单位（拒绝 0x/0b/0o、重复单位如 500万万、非法混合）
+      const m = s.match(/^([+]?\d+(?:\.\d+)?)(亿元|亿|万元|万|元)?$/);
+      if (!m) return null;
+      const val = Number(m[1]);
+      if (!Number.isFinite(val) || val <= 0) return null;
+      const unit = m[2] || '';
+      let wan = val;
+      if (unit === '亿元' || unit === '亿') wan = val * 10000;
+      else if (unit === '元') wan = val / 10000;
+      return Math.round(wan * 1e6) / 1e6;
     }
 
     function getCourtThresholdInfo(courtObj) {
@@ -25815,6 +25830,32 @@ const ID_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
       return null;
     }
 
+    function summarizeMultiCourtThresholds(courtNames, amountWan) {
+      const courtObjs = (courtNames || []).map(function (name) {
+        return COURT_DATA.find(function (c) { return c.court === name; });
+      }).filter(Boolean);
+      if (!courtObjs.length) {
+        return { thresholdLabel: '—', worstAlert: null, hitCount: 0 };
+      }
+      const labels = [];
+      let worstAlert = null;
+      let hitCount = 0;
+      for (let i = 0; i < courtObjs.length; i++) {
+        const info = getCourtThresholdInfo(courtObjs[i]);
+        if (info.label && labels.indexOf(info.label) < 0) labels.push(info.label);
+        const a = evaluateThresholdAlert(courtObjs[i], amountWan);
+        if (a) {
+          hitCount++;
+          if (!worstAlert || (a.level === 'exceed' && worstAlert.level !== 'exceed') ||
+            (a.level === worstAlert.level && a.limitWan < worstAlert.limitWan)) {
+            worstAlert = a;
+          }
+        }
+      }
+      const thresholdLabel = labels.length ? labels.join(' / ') : '—';
+      return { thresholdLabel: thresholdLabel, worstAlert: worstAlert, hitCount: hitCount };
+    }
+
     function deriveCourtDisplayArea(courtObj) {
       if (!courtObj) return '本辖区';
       if (courtObj.area && courtObj.area !== '各自辖区') return courtObj.area;
@@ -25842,11 +25883,21 @@ const ID_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
       return map;
     }
 
+    function stripNestedBrackets(s) {
+      let cur = String(s || '');
+      let prev = '';
+      while (cur !== prev) {
+        prev = cur;
+        cur = cur.replace(/[\(（\[][^\(\)（）\[\]]*[\)）\]]/g, '');
+      }
+      return cur.trim();
+    }
+
     function expandSubCountiesForCourt(courtObj) {
       if (!courtObj || !courtObj.area || courtObj.area === '各自辖区') return [];
       const cmap = getCityCountiesMap();
-      const parts = courtObj.area.split(/[、，,]/).map(function (s) {
-        return s.replace(/[\(（\[][^\)）\]]*[\)）\]]/g, '').trim();
+      const parts = stripNestedBrackets(courtObj.area).split(/[、，,及]/).map(function (s) {
+        return s.trim();
       }).filter(Boolean);
       const out = [];
       for (let i = 0; i < parts.length; i++) {
@@ -25860,26 +25911,74 @@ const ID_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
       return out;
     }
 
+    const GENERIC_COURT_TERMS = {
+      '法院': true, '人民法院': true, '人民': true, '区人民': true, '市人民': true,
+      '县人民': true, '中级': true, '基层': true, '高院': true, '开发区': true,
+      '高新': true, '高新区': true, '经开区': true, '新区': true, '第一': true,
+      '第二': true, '第三': true, '第四': true, '铁路': true, '自由': true
+    };
+
+    const COURT_PROVINCE_PREFIXES = [
+      '黑龙江省', '内蒙古自治区', '新疆维吾尔自治区', '广西壮族自治区', '宁夏回族自治区', '西藏自治区',
+      '北京市', '天津市', '上海市', '重庆市', '河北省', '山西省', '辽宁省', '吉林省', '江苏省', '浙江省',
+      '安徽省', '福建省', '江西省', '山东省', '河南省', '湖北省', '湖南省', '广东省', '海南省', '四川省',
+      '贵州省', '云南省', '陕西省', '甘肃省', '青海省'
+    ];
+
     function normalizeCourtQuery(q) {
-      return String(q || '')
+      let s = String(q || '')
         .replace(/[\s\u3000()（）\[\]]+/g, '')
+        .replace(/经开区/g, '经济技术开发区')
+        .replace(/高新区/g, '高新技术产业开发区')
         .replace(/人民法院$/g, '')
         .replace(/法院$/g, '');
+      return s;
     }
 
-    function reverseLookupCourt(rawQuery) {
+    function stripProvincePrefixForCourt(s) {
+      for (let i = 0; i < COURT_PROVINCE_PREFIXES.length; i++) {
+        const p = COURT_PROVINCE_PREFIXES[i];
+        if (s.indexOf(p) === 0 && s.length > p.length + 1) {
+          return s.slice(p.length);
+        }
+      }
+      return s;
+    }
+
+    function reverseLookupCourt(rawQuery, opts) {
+      const strictFallback = !!(opts && opts.strictFallback);
       const q = String(rawQuery || '').replace(/[\s\u3000]+/g, '');
       if (q.length < 2) return { found: false, isReverse: true, courts: [] };
-      const core = normalizeCourtQuery(q);
+      const rawCore = normalizeCourtQuery(q);
+      const strippedCore = stripProvincePrefixForCourt(rawCore);
+      const core = strippedCore || rawCore;
+      if (core.length < 2 || GENERIC_COURT_TERMS[q] || GENERIC_COURT_TERMS[core]) {
+        return { found: false, isReverse: true, courts: [] };
+      }
+      if (strictFallback && q.indexOf('法院') < 0 && q.indexOf('法庭') < 0) {
+        // 非显式含「法院」兜底反查时，要求较明确字号（>=3 字）且不可命中过多泛词
+        if (core.length < 3) return { found: false, isReverse: true, courts: [] };
+      }
       const exact = [];
       const fuzzy = [];
       const looseCore = core.replace(/(省|市|区|县|人民)/g, '');
+      if (looseCore.length < 2 && exact.length === 0 && !COURT_DATA.some(function (c) { return normalizeCourtQuery(c.court).indexOf(core) >= 0; })) {
+        return { found: false, isReverse: true, courts: [] };
+      }
       for (let i = 0; i < COURT_DATA.length; i++) {
         const c = COURT_DATA[i];
-        if (c.court === q || c.court.indexOf(q) >= 0 || (core.length >= 2 && c.court.indexOf(core) >= 0)) {
+        const cNorm = normalizeCourtQuery(c.court);
+        const cFullNorm = normalizeCourtQuery((c.province || '') + c.court);
+        if (
+          c.court === q ||
+          cNorm === core ||
+          cFullNorm === rawCore ||
+          cNorm.indexOf(core) >= 0 ||
+          (rawCore.length >= 2 && cFullNorm.indexOf(rawCore) >= 0)
+        ) {
           exact.push(c);
-        } else if (looseCore.length >= 2) {
-          const cLoose = normalizeCourtQuery(c.court).replace(/(省|市|区|县|人民)/g, '');
+        } else if (looseCore.length >= 2 && !GENERIC_COURT_TERMS[looseCore]) {
+          const cLoose = cNorm.replace(/(省|市|区|县|人民)/g, '');
           if (cLoose.indexOf(looseCore) >= 0) {
             fuzzy.push(c);
           }
@@ -25887,6 +25986,7 @@ const ID_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
       }
       const hits = exact.length ? exact : fuzzy;
       if (!hits.length) return { found: false, isReverse: true, courts: [] };
+      if (strictFallback && hits.length > 5) return { found: false, isReverse: true, courts: [] };
       return {
         found: true,
         isReverse: true,
@@ -25897,74 +25997,190 @@ const ID_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
       };
     }
 
-    function parseBatchLines(rawText) {
-      const text = String(rawText == null ? '' : rawText).replace(/\r\n/g, '\n').trim();
-      if (!text) return [];
-      // 检测是否粘贴了企查查/启信宝多行企业信息块
-      if (/(?:注册地址|住所地)\s*[：:]/.test(text) && /(?:统一社会信用代码|法定代表人|经营者|投资人)\s*[：:]/.test(text)) {
-        const lines = text.split('\n');
-        const records = [];
-        let curName = '';
-        let curAddr = '';
-        const flush = function () {
-          if (curAddr) {
-            records.push({ label: curName || curAddr, address: curAddr, amountWan: null });
-          }
-          curName = '';
-          curAddr = '';
-        };
-        for (let i = 0; i < lines.length; i++) {
-          const ln = lines[i].trim();
-          if (!ln) {
-            flush();
-            continue;
-          }
-          const mAddr = ln.match(/^(?:注册地址|住所地|住所|经营场所)\s*[：:]\s*(.+)$/);
-          if (mAddr) {
-            curAddr = mAddr[1].trim();
-            flush();
-            continue;
-          }
-          const mName = ln.match(/^(?:企业名称|公司名称|名称|个体工商户名称|被告)\s*[：:]\s*(.+)$/);
-          if (mName) {
-            if (curAddr) flush();
-            curName = mName[1].trim();
-            continue;
-          }
-          if (!/[：:]/.test(ln) && !curName) {
-            curName = ln;
-          }
-        }
-        flush();
-        if (records.length) return records;
+    function resolveSingleQuery(rawValue) {
+      const value = cleanInputAddress(rawValue);
+      if (value.length < 2) return { res: null, idInfo: null };
+      if (looksLikeId(value)) {
+        const idInfo = parseIdCard(value);
+        return { res: findCourt(idInfo.address, '身份证前6位 ' + idInfo.code6), idInfo: idInfo };
       }
+      if (value.indexOf('法院') >= 0) {
+        const rev = reverseLookupCourt(value);
+        if (rev.found) return { res: rev, idInfo: null };
+      }
+      const res = findCourt(value);
+      if (res && res.found) return { res: res, idInfo: null };
+      const fallbackRev = reverseLookupCourt(value, { strictFallback: true });
+      return { res: fallbackRev.found ? fallbackRev : res, idInfo: null };
+    }
 
-      // 常规逐行模式：支持「地址」「名称\t地址」「地址\t标的额」「名称\t地址\t标的额」
-      const rawLines = text.split('\n');
+    function splitTsvRecords(text) {
+      // 支持带双引号的 Excel 多行单元格（RFC-4180）
+      const rows = [];
+      let row = [];
+      let field = '';
+      let inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (inQuotes) {
+          if (ch === '"') {
+            if (text[i + 1] === '"') {
+              field += '"';
+              i++;
+            } else {
+              inQuotes = false;
+            }
+          } else {
+            field += ch;
+          }
+        } else if (ch === '"' && field === '') {
+          inQuotes = true;
+        } else if (ch === '\t') {
+          row.push(field.trim());
+          field = '';
+        } else if (ch === '\n') {
+          row.push(field.trim());
+          rows.push(row);
+          row = [];
+          field = '';
+        } else {
+          field += ch;
+        }
+      }
+      if (field.length > 0 || row.length > 0) {
+        row.push(field.trim());
+        rows.push(row);
+      }
+      return rows;
+    }
+
+    function parseBatchLines(rawText) {
+      const text = String(rawText == null ? '' : rawText).replace(/\r\n|\r/g, '\n').trim();
+      if (!text) return [];
+
+      const QCC_ADDR_RE = /^(?:注册地址|住所地|住所|经营场所|企业地址|联系地址|地址)\s*[：:]\s*(.+)$/;
+      const QCC_NAME_RE = /^(?:企业名称|公司名称|名称|个体工商户名称|被告)\s*[：:]\s*(.+)$/;
+      const QCC_META_RE = /^(?:统一社会信用代码|社会信用代码|法定代表人|经营者|投资人|注册资本|成立日期|经营状态|企业类型|联系电话|电话|邮箱|官网|登记机关|经营范围)\s*[：:]/;
+
+      const parsedRows = splitTsvRecords(text);
       const items = [];
-      for (let i = 0; i < rawLines.length; i++) {
-        const line = rawLines[i].trim();
-        if (!line) continue;
-        const cols = line.split('\t').map(function (c) { return c.trim(); });
+      let curName = '';
+      let curHasMeta = false;
+      let curAddrDone = false;
+
+      for (let i = 0; i < parsedRows.length; i++) {
+        const cols = parsedRows[i].map(function (c) { return c.replace(/\n+/g, '').trim(); });
+        const nonEmpty = cols.filter(Boolean);
+        if (!nonEmpty.length) {
+          curName = '';
+          curHasMeta = false;
+          curAddrDone = false;
+          continue;
+        }
+
+        // 单行多列企查查记录（如「甲公司\t统一社会信用代码：...\t注册地址：...」）
+        if (cols.length >= 2 && cols.some(function (c) { return QCC_ADDR_RE.test(c); })) {
+          let label = '';
+          let addr = '';
+          let amt = null;
+          for (let j = 0; j < cols.length; j++) {
+            const c = cols[j];
+            if (!c) continue;
+            const ma = c.match(QCC_ADDR_RE);
+            if (ma && !addr) { addr = ma[1].trim(); continue; }
+            const mn = c.match(QCC_NAME_RE);
+            if (mn && !label) { label = mn[1].trim(); continue; }
+            if (QCC_META_RE.test(c)) continue;
+            if (amt === null && !looksLikeId(c) && parseAmountWan(c) !== null) { amt = parseAmountWan(c); continue; }
+            if (!label) label = c;
+          }
+          if (addr) items.push({ label: label || addr, address: addr, amountWan: amt });
+          curName = '';
+          curHasMeta = false;
+          curAddrDone = false;
+          continue;
+        }
+
+        // 单列逐行解析（兼容混合粘贴企查查多行块 + 普通地址行）
+        if (cols.length === 1) {
+          const ln = cols[0];
+          const mAddr = ln.match(QCC_ADDR_RE);
+          if (mAddr) {
+            const a = mAddr[1].trim();
+            if (a && !curAddrDone) {
+              items.push({ label: curName || a, address: a, amountWan: null });
+              curAddrDone = true;
+            }
+            continue;
+          }
+          const mName = ln.match(QCC_NAME_RE);
+          if (mName) {
+            curName = mName[1].trim();
+            curHasMeta = true;
+            curAddrDone = false;
+            continue;
+          }
+          if (QCC_META_RE.test(ln)) {
+            curHasMeta = true;
+            continue;
+          }
+          // 若紧随其后的若干行存在 QCC 元数据/地址行，则当前行是企查查企业名称头
+          let lookaheadMeta = false;
+          for (let k = i + 1; k < Math.min(parsedRows.length, i + 5); k++) {
+            const nextCols = parsedRows[k];
+            if (nextCols.length !== 1) break;
+            const nxt = nextCols[0].replace(/\n+/g, '').trim();
+            if (!nxt) break;
+            if (QCC_META_RE.test(nxt) || QCC_ADDR_RE.test(nxt)) {
+              lookaheadMeta = true;
+              break;
+            }
+          }
+          if (lookaheadMeta) {
+            curName = ln;
+            curHasMeta = true;
+            curAddrDone = false;
+            continue;
+          }
+          // 普通单行地址
+          curName = '';
+          curHasMeta = false;
+          curAddrDone = false;
+          const cleaned = cleanInputAddress(ln);
+          if (cleaned) items.push({ label: cleaned, address: cleaned, amountWan: null });
+          continue;
+        }
+
+        // 多列 Excel/TSV 模式：支持 2/3/4 列，过滤空列与首列纯序号
+        curName = '';
+        curHasMeta = false;
+        curAddrDone = false;
+        let effective = nonEmpty.slice();
+        if (effective.length >= 3 && /^\d{1,5}$/.test(effective[0])) {
+          effective = effective.slice(1);
+        }
         let label = '';
         let address = '';
         let rowAmount = null;
-        if (cols.length >= 3) {
-          label = cols[0];
-          address = cleanInputAddress(cols[1]);
-          rowAmount = parseAmountWan(cols[2]);
-        } else if (cols.length === 2) {
-          const maybeAmt = parseAmountWan(cols[1]);
-          if (maybeAmt !== null && !/[\u4e00-\u9fa5]{2,}/.test(cols[1].replace(/万元/g, ''))) {
-            address = cleanInputAddress(cols[0]);
+        if (effective.length >= 3) {
+          label = effective[0];
+          address = cleanInputAddress(effective[1]);
+          rowAmount = looksLikeId(effective[2]) ? null : parseAmountWan(effective[2]);
+        } else if (effective.length === 2) {
+          const second = effective[1];
+          const isId = looksLikeId(second);
+          const maybeAmt = isId ? null : parseAmountWan(second);
+          const looksNonPositiveNum = /^[+-]?\d+(?:\.\d+)?\s*(?:万元|万|元)?$/.test(second) && !isId;
+          if (maybeAmt !== null || looksNonPositiveNum) {
+            address = cleanInputAddress(effective[0]);
             label = address;
             rowAmount = maybeAmt;
           } else {
-            label = cols[0];
-            address = cleanInputAddress(cols[1]);
+            label = effective[0];
+            address = cleanInputAddress(second);
           }
-        } else {
-          address = cleanInputAddress(line);
+        } else if (effective.length === 1) {
+          address = cleanInputAddress(effective[0]);
           label = address;
         }
         if (address) {
@@ -25981,19 +26197,11 @@ const ID_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
         const amt = it.amountWan != null ? it.amountWan : defAmt;
-        let res = null;
-        if (looksLikeId(it.address)) {
-          const idInfo = parseIdCard(it.address);
-          res = findCourt(idInfo.address, '身份证前6位 ' + idInfo.code6);
-        } else if (it.address.indexOf('法院') >= 0) {
-          res = reverseLookupCourt(it.address);
-        } else {
-          res = findCourt(it.address);
-        }
+        const resolved = resolveSingleQuery(it.address);
+        const res = resolved.res;
         const courts = (res && res.found && res.courts) ? res.courts : [];
-        const firstData = courts.length ? COURT_DATA.find(function (c) { return c.court === courts[0]; }) : null;
-        const thInfo = getCourtThresholdInfo(firstData);
-        const alert = firstData ? evaluateThresholdAlert(firstData, amt) : null;
+        const multiTh = summarizeMultiCourtThresholds(courts, amt);
+        const alert = multiTh.worstAlert;
 
         let courtText = '未找到';
         let statusKind = 'warn';
@@ -26017,7 +26225,7 @@ const ID_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
           amountWan: amt,
           courts: courts,
           courtText: courtText,
-          threshold: thInfo.label || '—',
+          threshold: multiTh.thresholdLabel || '—',
           statusKind: statusKind,
           statusText: statusText,
           alert: alert
@@ -26107,6 +26315,11 @@ const ID_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
         html += '<div class="hint-banner">' + esc(result.hint) + '</div>';
       }
       if (courts.length > 12) {
+        const multiTh = summarizeMultiCourtThresholds(courts, amountWan);
+        if (multiTh.worstAlert) {
+          html += '<div class="threshold-alert ' + multiTh.worstAlert.level + '">' + multiTh.worstAlert.html +
+            '<div style="margin-top:4px;font-size:12px;opacity:0.9;">（共匹配 ' + courts.length + ' 家基层法院，其中 ' + multiTh.hitCount + ' 家触发标的额提醒）</div></div>';
+        }
         html += '<div class="compact-grid">';
         for (let i = 0; i < courts.length; i++) {
           html += '<div class="compact-item"><span class="compact-name">' + esc(courts[i]) + '</span><button class="copy-btn mini" data-court="' + esc(courts[i]) + '">复制</button></div>';
@@ -26174,17 +26387,26 @@ const ID_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
       return (rows || []).map(function (r) { return r.courtText; }).join('\n');
     }
 
+    function sanitizeTsvCell(val) {
+      let s = String(val == null ? '' : val).replace(/[\t\r\n\v\f\u2028\u2029]+/g, ' ').trim();
+      if (/^[=+\-@]/.test(s)) s = "'" + s;
+      if (s.indexOf('"') >= 0) {
+        s = '"' + s.replace(/"/g, '""') + '"';
+      }
+      return s;
+    }
+
     function buildBatchTsv(rows) {
       const header = ['序号', '企业/输入', '地址', '标的额(万)', '管辖法院', '标的额门槛', '状态提示'].join('\t');
       const body = (rows || []).map(function (r) {
         return [
           r.index,
-          String(r.label || '').replace(/[\t\r\n]+/g, ' '),
-          String(r.address || '').replace(/[\t\r\n]+/g, ' '),
+          sanitizeTsvCell(r.label),
+          sanitizeTsvCell(r.address),
           r.amountWan != null ? r.amountWan : '',
-          String(r.courtText || '').replace(/[\t\r\n]+/g, ' '),
-          String(r.threshold || '').replace(/[\t\r\n]+/g, ' '),
-          String(r.statusText || '').replace(/[\t\r\n]+/g, ' ')
+          sanitizeTsvCell(r.courtText),
+          sanitizeTsvCell(r.threshold),
+          sanitizeTsvCell(r.statusText)
         ].join('\t');
       });
       return [header].concat(body).join('\n');
@@ -26193,10 +26415,15 @@ const ID_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
     function copyText(text, btn) {
       const done = function () {
         if (!btn) return;
-        const old = btn.textContent;
+        if (!btn.dataset.origLabel) btn.dataset.origLabel = btn.textContent;
+        if (btn._copyTimer) clearTimeout(btn._copyTimer);
         btn.textContent = '已复制';
         btn.classList.add('copied');
-        setTimeout(function () { btn.textContent = old; btn.classList.remove('copied'); }, 1500);
+        btn._copyTimer = setTimeout(function () {
+          btn.textContent = btn.dataset.origLabel || '复制';
+          btn.classList.remove('copied');
+          btn._copyTimer = null;
+        }, 1500);
       };
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(done).catch(function () { legacyCopy(text); done(); });
@@ -26259,26 +26486,8 @@ const ID_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
         return;
       }
       const amountWan = parseAmountWan(amountInput ? amountInput.value : '');
-      if (looksLikeId(value)) {
-        const info = parseIdCard(value);
-        renderResult(findCourt(info.address, '身份证前6位 ' + info.code6), info, amountWan);
-        return;
-      }
-      if (value.indexOf('法院') >= 0) {
-        const rev = reverseLookupCourt(value);
-        if (rev.found) {
-          renderResult(rev, null, amountWan);
-          return;
-        }
-      }
-      const res = findCourt(value);
-      if (res && res.found) {
-        renderResult(res, null, amountWan);
-        return;
-      }
-      // 地址未命中时自动兜底尝试法院简称反查
-      const fallbackRev = reverseLookupCourt(value);
-      renderResult(fallbackRev.found ? fallbackRev : res, null, amountWan);
+      const resolved = resolveSingleQuery(value);
+      renderResult(resolved.res, resolved.idInfo, amountWan);
     }
 
     if (tabSingle) tabSingle.addEventListener('click', function () { switchMode('single'); });

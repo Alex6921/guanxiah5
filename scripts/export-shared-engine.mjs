@@ -177,22 +177,56 @@ const outCode = `// 自动生成自 guanxiah5 (${APP_VERSION}) — 第一审知�
     if (!addr || addr === '未找到' || addr.length < 2) {
       return { found: false, unique: false, courts: [], court: '', threshold: '', area: '', note: '', hint: '地址不足，无法判断管辖' };
     }
+    // 防原型链键名误命中（如 "toString..."）
+    if (/^(?:toString|valueOf|constructor|__proto__|hasOwnProperty)/i.test(addr)) {
+      return { found: false, unique: false, courts: [], court: '', threshold: '', area: '', note: '', hint: '未匹配到管辖法院' };
+    }
+    // 雄安新区 / 自贸区雄安片区优先归口容城县人民法院，避免 "（河北）" 被误判天津河北区或 "安新" 被误判保定高新区
+    if (/(?:雄安新区|雄安片区|雄安高新区)/.test(addr)) {
+      const xaCourt = COURT_DATA.find(function (c) { return c.court === '容城县人民法院'; }) || null;
+      if (xaCourt) {
+        const xaTh = getCourtThresholdInfo(xaCourt);
+        return {
+          found: true,
+          unique: true,
+          level: 'zone',
+          courts: [xaCourt.court],
+          court: xaCourt.court,
+          threshold: xaTh.label || '',
+          limitWan: xaTh.limitWan,
+          upperCourtHint: xaTh.upperCourtHint,
+          area: deriveCourtDisplayArea(xaCourt),
+          note: SPECIAL_NOTES_TEXT[xaCourt.court] || '',
+          hint: '识别雄安新区→容城县人民法院集中管辖'
+        };
+      }
+    }
     const res = findCourt(addr);
     if (!res || !res.found || !res.courts || !res.courts.length) {
       return { found: false, unique: false, courts: [], court: '', threshold: '', area: '', note: '', hint: '未匹配到管辖法院' };
     }
     const courts = res.courts;
-    const first = COURT_DATA.find(function (c) { return c.court === courts[0]; }) || null;
-    const th = getCourtThresholdInfo(first);
+    const courtObjs = courts.map(function (name) {
+      return COURT_DATA.find(function (c) { return c.court === name; });
+    }).filter(Boolean);
+    const first = courtObjs[0] || null;
+    const thLabels = [];
+    let minLimit = null;
+    for (let i = 0; i < courtObjs.length; i++) {
+      const ti = getCourtThresholdInfo(courtObjs[i]);
+      if (ti.label && thLabels.indexOf(ti.label) < 0) thLabels.push(ti.label);
+      if (ti.limitWan != null && (minLimit == null || ti.limitWan < minLimit)) minLimit = ti.limitWan;
+    }
+    const firstTh = getCourtThresholdInfo(first);
     return {
       found: true,
       unique: courts.length === 1,
       level: res.level || '',
       courts: courts,
       court: courts[0],
-      threshold: th.label || '',
-      limitWan: th.limitWan,
-      upperCourtHint: th.upperCourtHint,
+      threshold: thLabels.join(' / ') || firstTh.label || '',
+      limitWan: minLimit != null ? minLimit : firstTh.limitWan,
+      upperCourtHint: firstTh.upperCourtHint,
       area: deriveCourtDisplayArea(first),
       note: SPECIAL_NOTES_TEXT[courts[0]] || '',
       hint: res.hint || (res.reasons && res.reasons[0]) || ''
