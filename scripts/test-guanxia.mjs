@@ -276,4 +276,44 @@ test('审计回归：多院混合门槛与 >12 院超限预警、嵌套括号/�
   assert.ok(tsv.includes("\t'=1+1\t"), 'TSV 必须对 = 开头单元格做公式注入中和');
 });
 
+test('审计回归：雄安新区归口容城县法院（HTML 与导出引擎完全同构）', () => {
+  const xa1 = api.findCourt('中国（河北）自由贸易试验区雄安片区雄安高新区服务中心621-095（自主申报）');
+  assert.equal(xa1.found, true);
+  assert.deepEqual(Array.from(xa1.courts), ['容城县人民法院']);
+
+  const xa2 = api.findCourt('雄安新区市民服务中心');
+  assert.equal(xa2.found, true);
+  assert.deepEqual(Array.from(xa2.courts), ['容城县人民法院']);
+});
+
+test('审计回归：自治州常用简称精准命中，且不误伤海南省/黔西市/甘南县/巴州区', () => {
+  const cases = [
+    ['黔西南', ['兴义市人民法院']],
+    ['黔西南州', ['兴义市人民法院']],
+    ['贵州省黔西南州兴义市桔山大道1号', ['兴义市人民法院']],
+    ['黔西市', ['毕节市七星关区人民法院']],
+    ['毕节市黔西', ['毕节市七星关区人民法院']],
+    ['海南州', ['共和县人民法院']],
+    ['青海省海南州', ['共和县人民法院']],
+    ['湘西', ['吉首市人民法院']],
+    ['延边', ['珲春市人民法院']],
+    ['西双版纳', ['勐海县人民法院']],
+    ['凉山', ['西昌市人民法院']],
+    ['黔东南', ['凯里市人民法院']],
+    ['黔南', ['都匀市人民法院']],
+    ['甘南', ['夏河县人民法院']],
+    ['黑龙江省齐齐哈尔市甘南县', ['齐齐哈尔市铁锋区人民法院']],
+    ['四川省巴中市巴州区', ['巴中市巴州区人民法院']]
+  ];
+  for (const [q, expected] of cases) {
+    const r = api.findCourt(q);
+    assert.equal(r.found, true, `${q} 应当命中`);
+    assert.deepEqual(Array.from(r.courts), expected, `${q} 期望 ${expected.join('、')}，实际 ${r.courts.join('、')}`);
+  }
+  // 裸「海南」必须仍归海南省而非青海海南州
+  const hn = api.findCourt('海南');
+  assert.equal(hn.found, true);
+  assert.ok(hn.courts.includes('三亚市崖州区人民法院'), '裸输入海南应保留海南省语义');
+});
+
 console.log(`\n全部通过 ${passed} 项测试`);

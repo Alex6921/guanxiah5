@@ -25111,6 +25111,85 @@
       '兵团': '新疆生产建设兵团'
     };
 
+    /* 全国 30 个自治州常用简称表（按长度倒序匹配，避免「黔西南」误命中「黔西市」、「海南州」误判「海南省」或退化到全省） */
+    const AUTONOMOUS_PREF_ALIASES = [
+      { alias: '西双版纳州', name: '西双版纳傣族自治州', province: '云南省' },
+      { alias: '西双版纳', name: '西双版纳傣族自治州', province: '云南省' },
+      { alias: '博尔塔拉州', name: '博尔塔拉蒙古自治州', province: '新疆维吾尔自治区' },
+      { alias: '巴音郭楞州', name: '巴音郭楞蒙古自治州', province: '新疆维吾尔自治区' },
+      { alias: '克孜勒苏州', name: '克孜勒苏柯尔克孜自治州', province: '新疆维吾尔自治区' },
+      { alias: '博尔塔拉', name: '博尔塔拉蒙古自治州', province: '新疆维吾尔自治区' },
+      { alias: '巴音郭楞', name: '巴音郭楞蒙古自治州', province: '新疆维吾尔自治区' },
+      { alias: '克孜勒苏', name: '克孜勒苏柯尔克孜自治州', province: '新疆维吾尔自治区' },
+      { alias: '黔西南州', name: '黔西南布依族苗族自治州', province: '贵州省' },
+      { alias: '黔东南州', name: '黔东南苗族侗族自治州', province: '贵州省' },
+      { alias: '黔西南', name: '黔西南布依族苗族自治州', province: '贵州省' },
+      { alias: '黔东南', name: '黔东南苗族侗族自治州', province: '贵州省' },
+      { alias: '延边州', name: '延边朝鲜族自治州', province: '吉林省' },
+      { alias: '恩施州', name: '恩施土家族苗族自治州', province: '湖北省' },
+      { alias: '湘西州', name: '湘西土家族苗族自治州', province: '湖南省' },
+      { alias: '阿坝州', name: '阿坝藏族羌族自治州', province: '四川省' },
+      { alias: '甘孜州', name: '甘孜藏族自治州', province: '四川省' },
+      { alias: '凉山州', name: '凉山彝族自治州', province: '四川省' },
+      { alias: '黔南州', name: '黔南布依族苗族自治州', province: '贵州省' },
+      { alias: '楚雄州', name: '楚雄彝族自治州', province: '云南省' },
+      { alias: '红河州', name: '红河哈尼族彝族自治州', province: '云南省' },
+      { alias: '文山州', name: '文山壮族苗族自治州', province: '云南省' },
+      { alias: '大理州', name: '大理白族自治州', province: '云南省' },
+      { alias: '德宏州', name: '德宏傣族景颇族自治州', province: '云南省' },
+      { alias: '怒江州', name: '怒江傈僳族自治州', province: '云南省' },
+      { alias: '迪庆州', name: '迪庆藏族自治州', province: '云南省' },
+      { alias: '临夏州', name: '临夏回族自治州', province: '甘肃省' },
+      { alias: '甘南州', name: '甘南藏族自治州', province: '甘肃省' },
+      { alias: '海北州', name: '海北藏族自治州', province: '青海省' },
+      { alias: '黄南州', name: '黄南藏族自治州', province: '青海省' },
+      { alias: '海南州', name: '海南藏族自治州', province: '青海省' },
+      { alias: '果洛州', name: '果洛藏族自治州', province: '青海省' },
+      { alias: '玉树州', name: '玉树藏族自治州', province: '青海省' },
+      { alias: '海西州', name: '海西蒙古族藏族自治州', province: '青海省' },
+      { alias: '昌吉州', name: '昌吉回族自治州', province: '新疆维吾尔自治区' },
+      { alias: '伊犁州', name: '伊犁哈萨克自治州', province: '新疆维吾尔自治区' },
+      { alias: '延边', name: '延边朝鲜族自治州', province: '吉林省' },
+      { alias: '恩施', name: '恩施土家族苗族自治州', province: '湖北省' },
+      { alias: '湘西', name: '湘西土家族苗族自治州', province: '湖南省' },
+      { alias: '阿坝', name: '阿坝藏族羌族自治州', province: '四川省' },
+      { alias: '甘孜', name: '甘孜藏族自治州', province: '四川省' },
+      { alias: '凉山', name: '凉山彝族自治州', province: '四川省' },
+      { alias: '黔南', name: '黔南布依族苗族自治州', province: '贵州省' },
+      { alias: '楚雄', name: '楚雄彝族自治州', province: '云南省' },
+      { alias: '红河', name: '红河哈尼族彝族自治州', province: '云南省' },
+      { alias: '文山', name: '文山壮族苗族自治州', province: '云南省' },
+      { alias: '大理', name: '大理白族自治州', province: '云南省' },
+      { alias: '德宏', name: '德宏傣族景颇族自治州', province: '云南省' },
+      { alias: '怒江', name: '怒江傈僳族自治州', province: '云南省' },
+      { alias: '迪庆', name: '迪庆藏族自治州', province: '云南省' },
+      { alias: '临夏', name: '临夏回族自治州', province: '甘肃省' },
+      { alias: '甘南', name: '甘南藏族自治州', province: '甘肃省' },
+      { alias: '海北', name: '海北藏族自治州', province: '青海省' },
+      { alias: '黄南', name: '黄南藏族自治州', province: '青海省' },
+      { alias: '果洛', name: '果洛藏族自治州', province: '青海省' },
+      { alias: '玉树', name: '玉树藏族自治州', province: '青海省' },
+      { alias: '海西', name: '海西蒙古族藏族自治州', province: '青海省' },
+      { alias: '昌吉', name: '昌吉回族自治州', province: '新疆维吾尔自治区' },
+      { alias: '伊犁', name: '伊犁哈萨克自治州', province: '新疆维吾尔自治区' },
+      { alias: '博州', name: '博尔塔拉蒙古自治州', province: '新疆维吾尔自治区' },
+      { alias: '巴州', name: '巴音郭楞蒙古自治州', province: '新疆维吾尔自治区' },
+      { alias: '克州', name: '克孜勒苏柯尔克孜自治州', province: '新疆维吾尔自治区' }
+    ];
+
+    function matchAutonomousPrefecture(address, provinceInfo) {
+      for (const item of AUTONOMOUS_PREF_ALIASES) {
+        if (provinceInfo && item.province !== provinceInfo.full) continue;
+        const idx = address.indexOf(item.alias);
+        if (idx < 0) continue;
+        // 避开同名区县（如黑龙江甘南县、四川巴中巴州区、阿坝县、甘孜县、恩施市等）
+        const after = address.slice(idx + item.alias.length, idx + item.alias.length + 2);
+        if (/^(县|市|区)/.test(after)) continue;
+        return item;
+      }
+      return null;
+    }
+
     function normalizeAddress(s) {
       return (s || '')
         .replace(/[\s\u3000]+/g, '')
@@ -25125,10 +25204,17 @@
         if (i >= 0 && (!best || i < best.i)) best = { i: i, full: p };
       }
       if (best) return { full: best.full };
+      // 优先识别「海南州」等自治州简称，避免「海南州」在开头被提前判为海南省
+      const prefAtStart = AUTONOMOUS_PREF_ALIASES.find(function (item) {
+        if (address.indexOf(item.alias) !== 0) return false;
+        const after = address.slice(item.alias.length, item.alias.length + 2);
+        return !/^(县|市|区)/.test(after);
+      });
+      if (prefAtStart) return { full: prefAtStart.province, short: prefAtStart.alias };
       for (const alias of Object.keys(PROVINCE_ALIASES)) {
         if (address.indexOf(alias) !== 0) continue;
         const next = address.slice(alias.length, alias.length + 3);
-        if (/^(区|县|藏族|蒙古族|自治县)/.test(next)) continue;
+        if (/^(区|县|州|藏族|蒙古族|自治县)/.test(next)) continue;
         return { full: PROVINCE_ALIASES[alias], short: alias };
       }
       for (const city of Object.keys(CITY_PROV_MAP)) {
@@ -25149,9 +25235,9 @@
       return REGION_KEY_LIST;
     }
 
-    /* 整串输入就是一个地级市名（如「长沙市」「长沙」「三沙市」「兴安盟」）时，
-       说明用户只指定到市，不应再把它拆成下辖区县去猜一家法院。
-       注意：仅当市名前面只剩下省份或什么都没有才算，避免「长沙市岳麓区」被误判。 */
+    /* 整串输入就是一个地级市名（如「长沙市」「长沙」「三沙市」「兴安盟」）或自治州简称（如「黔西南」「海南州」）时，
+       说明用户只指定到市/州，不应再把它拆成下辖区县去猜一家法院。
+       注意：仅当市/州名前面只剩下省份或什么都没有才算，避免「长沙市岳麓区」被误判。 */
     function isBareCityName(address, provinceInfo) {
       for (const c of cityIndex()) {
         const names = [c.name];
@@ -25166,11 +25252,20 @@
           if (PROVINCE_ALIASES[head]) return true;
         }
       }
+      for (const item of AUTONOMOUS_PREF_ALIASES) {
+        const nm = item.alias;
+        if (!nm || address.slice(-nm.length) !== nm) continue;
+        const head = address.slice(0, address.length - nm.length);
+        if (!head) return true;
+        if (provinceInfo && (head === provinceInfo.full || head === provinceInfo.short)) return true;
+        if (PROVINCES.indexOf(head) >= 0) return true;
+        if (PROVINCE_ALIASES[head]) return true;
+      }
       return false;
     }
 
     function extractCounty(address, provinceInfo) {
-      /* 只输入到市时不拆区县，交由市级逻辑列出全市集中管辖法院 */
+      /* 只输入到市/自治州时不拆区县，交由市级逻辑列出全市/州集中管辖法院 */
       if (isBareCityName(address, provinceInfo)) return null;
       let best = null;
       for (const key of regionKeyList()) {
@@ -25180,8 +25275,14 @@
         if (!best || i < best.i || (i === best.i && key.length > best.key.length)) best = { i: i, key: key };
       }
       if (best) return best.key;
+      // 剥离已匹配的自治州简称后再查区县简称表，避免「黔西南州...」中的「黔西」误命中「黔西市」
+      let fallbackAddr = address;
+      const matchedPref = matchAutonomousPrefecture(address, provinceInfo);
+      if (matchedPref) {
+        fallbackAddr = address.split(matchedPref.alias).join('');
+      }
       for (const short of Object.keys(CITY_SUFFIX_MAP)) {
-        if (!address.includes(short)) continue;
+        if (!fallbackAddr.includes(short)) continue;
         const full = CITY_SUFFIX_MAP[short];
         if (!REGION_MAP[full]) continue;
         if (provinceInfo && !REGION_MAP[full].some(function (e) { return e.province === provinceInfo.full; })) continue;
@@ -25246,6 +25347,10 @@
       for (const c of cityIndex()) {
         if (provinceInfo && c.province !== provinceInfo.full) continue;
         if (address.includes(c.name)) return c;
+      }
+      const pref = matchAutonomousPrefecture(address, provinceInfo);
+      if (pref) {
+        return cityFromName(pref.name, pref.province);
       }
       for (const c of cityIndex()) {
         if (provinceInfo && c.province !== provinceInfo.full) continue;
@@ -25477,6 +25582,19 @@
     function findCourt(addressInput, origin) {
       const address = normalizeZone(normalizeAddress(addressInput));
       if (!address) return { found: false };
+      /* 雄安新区 / 自贸区雄安片区优先归口容城县人民法院，避免 "（河北）" 被误判天津河北区或 "安新" 被误判保定高新区 */
+      if (/(?:雄安新区|雄安片区|雄安高新区|雄安高新技术产业开发区)/.test(address)) {
+        const xaCourt = COURT_DATA.find(function (c) { return c.court === '容城县人民法院'; });
+        if (xaCourt) {
+          return {
+            found: true,
+            level: 'zone',
+            courts: [xaCourt.court],
+            reasons: ['识别雄安新区→容城县人民法院集中管辖'],
+            hint: ''
+          };
+        }
+      }
       const provinceInfo = extractProvince(address);
       const county = extractCounty(address, provinceInfo);
       const city = extractCity(address, provinceInfo, county);

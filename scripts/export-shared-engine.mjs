@@ -181,26 +181,6 @@ const outCode = `// 自动生成自 guanxiah5 (${APP_VERSION}) — 第一审知�
     if (/^(?:toString|valueOf|constructor|__proto__|hasOwnProperty)/i.test(addr)) {
       return { found: false, unique: false, courts: [], court: '', threshold: '', area: '', note: '', hint: '未匹配到管辖法院' };
     }
-    // 雄安新区 / 自贸区雄安片区优先归口容城县人民法院，避免 "（河北）" 被误判天津河北区或 "安新" 被误判保定高新区
-    if (/(?:雄安新区|雄安片区|雄安高新区)/.test(addr)) {
-      const xaCourt = COURT_DATA.find(function (c) { return c.court === '容城县人民法院'; }) || null;
-      if (xaCourt) {
-        const xaTh = getCourtThresholdInfo(xaCourt);
-        return {
-          found: true,
-          unique: true,
-          level: 'zone',
-          courts: [xaCourt.court],
-          court: xaCourt.court,
-          threshold: xaTh.label || '',
-          limitWan: xaTh.limitWan,
-          upperCourtHint: xaTh.upperCourtHint,
-          area: deriveCourtDisplayArea(xaCourt),
-          note: SPECIAL_NOTES_TEXT[xaCourt.court] || '',
-          hint: '识别雄安新区→容城县人民法院集中管辖'
-        };
-      }
-    }
     const res = findCourt(addr);
     if (!res || !res.found || !res.courts || !res.courts.length) {
       return { found: false, unique: false, courts: [], court: '', threshold: '', area: '', note: '', hint: '未匹配到管辖法院' };
